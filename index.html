@@ -22,6 +22,7 @@ body:before{content:"";position:absolute;inset:0 0 auto;height:680px;pointer-eve
 <header class="bar"><div class="top"><div class="brand"><span class="logo" aria-hidden="true"><i></i><i></i><i></i></span>stockx</div><nav aria-label="Workspace"><button id="deskTab" aria-pressed="true">Forecast desk</button><button id="testsTab" aria-pressed="false">Backtests</button></nav></div></header>
 <main><section class="landing" id="landing"><h1>Explore the outlook<br>for your next investment.</h1><p>Compare price forecasts with past results and see how much risk each stock carries.</p><div class="ctas"><button class="launch" id="launchDesk">Explore forecasts</button><button id="launchTests">View backtests</button></div><div class="previewgrid"><article><small id="heroStock"></small><strong id="heroClose"></strong><b>Last close</b></article><article><small>Model forecast</small><strong id="heroEstimate"></strong><b id="heroHorizon"></b></article><article><small>Backtested direction</small><strong id="heroRate"></strong><b id="heroCases"></b></article></div></section>
 <section class="card side" id="homeMarks"><div class="cardhead"><h2>Bookmarks</h2><span class="mono" id="markCount"></span></div><div id="markList"></div></section><div class="lookup"><input type="search" id="searchStock" placeholder="Search by company or ticker" aria-label="Search companies by name or ticker"><div id="matches"></div><small id="storageNote" role="status"></small></div><div class="pagehead"><div><h1 id="title">Forecast desk</h1><p class="sub" id="subtitle"></p></div><label class="picker">Instrument <select id="instrument"></select></label></div>
+<details class="card side" id="engine" style="margin-bottom:18px"><summary style="cursor:pointer;font-weight:650">How this forecast was calculated</summary><p class="note" id="engineScope"></p><div id="engineRows"></div></details>
 <section id="desk">
 <div class="grid">
 <article class="card chartcard"><div class="cardhead"><div class="identity"><span class="avatar" id="logo"></span><div><h2 id="company"></h2><div class="mono" id="market"></div></div></div><span id="chartMark"></span></div><div class="pillrow"><span class="quote" id="quote"></span><span class="chip" id="change"></span><span class="sub">1 day</span></div>
@@ -105,7 +106,7 @@ function raw(prices,t,steps){
   if(!fits.has(key))fits.set(key,ridge(prices,t,steps));
   return fits.get(key);
 }
-function predict(prices,t,steps){
+function blendWeight(prices,t,steps){
   // Calibrate the blend only on forecasts whose target is known by t.
   let numerator=.0001,denominator=.0002;
   for(let i=Math.max(19,t-steps-23);i<=t-steps;i++){
@@ -113,7 +114,10 @@ function predict(prices,t,steps){
     const outcome=prices[i+steps]/prices[i]-1;
     numerator+=signal*outcome;denominator+=signal*signal;
   }
-  const weight=Math.max(0,Math.min(1,numerator/denominator));
+  return Math.max(0,Math.min(1,numerator/denominator));
+}
+function predict(prices,t,steps){
+  const weight=blendWeight(prices,t,steps);
   return prices[t]+weight*(raw(prices,t,steps)-prices[t]);
 }
 function evaluate(s,steps){
@@ -194,6 +198,17 @@ function chart(){
 }
 function render(){
   const s=stocks[selected],last=s.prices.at(-1),v=evaluate(s,h),n=v.rows.length,pct=changeAt(s);
+  const t=s.prices.length-1,weight=blendWeight(s.prices,t,h);
+  $("engineScope").textContent=s.symbol+" · "+h+"-session forecast calculated in your browser using closes through "+s.dates[t]+".";
+  $("engineRows").replaceChildren(
+    metric("Archived closing prices",String(t+1)),
+    metric("1 / 3 / 8-session inputs (average daily log return)",features(s.prices,t).slice(1).map(x=>x.toFixed(2)+"%").join(" / ")),
+    metric("Last observed close",money(last)),
+    metric("Raw ridge estimate",money(raw(s.prices,t,h))),
+    metric("Weight on ridge estimate",(100*weight).toFixed(2)+"%"),
+    metric("Blended forecast · last close + weight × (ridge − last close)",money(v.pred)),
+    metric("Historical mean error · model / last-close baseline",money(v.mae)+" / "+money(v.base)),
+    metric("Direction correct",v.hits+" of "+n+" earlier forecasts"));
   $("landing").hidden=testing;$("heroStock").textContent=s.symbol+" · "+s.exchange;$("heroClose").textContent=money(last);$("heroEstimate").textContent=money(v.pred);$("heroHorizon").textContent=h+"-session estimated close";$("heroRate").textContent=Math.round(100*v.hits/n)+"%";$("heroCases").textContent=v.hits+" of "+n+" directions correct";
   $("title").textContent=testing?"Backtests":"Forecast desk";$("subtitle").textContent="Closing-price snapshot · "+shortDate(s.dates.at(-1))+" "+s.dates.at(-1).slice(0,4);
   $("desk").hidden=testing;$("backtests").hidden=!testing;$("deskTab").setAttribute("aria-pressed",!testing);$("testsTab").setAttribute("aria-pressed",testing);
